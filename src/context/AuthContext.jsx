@@ -75,13 +75,30 @@ export function AuthProvider({ children }) {
   }, [fetchProfile]);
 
   const login = useCallback(async (identifier, password) => {
+    const cleanId = identifier.trim().toLowerCase().replace(/^@/, '');
+
+    const matchedLocal = localUsers.find(
+      (u) =>
+        (u.email?.toLowerCase() === cleanId || u.username?.toLowerCase() === cleanId) &&
+        !isRestricted(u)
+    );
+
+    if (matchedLocal) {
+      if (matchedLocal.password && matchedLocal.password !== password) {
+        throw new Error('Invalid username or password');
+      }
+      session.set({ userId: matchedLocal.id });
+      setLocalUserId(matchedLocal.id);
+      return matchedLocal;
+    }
+
     let loginEmail = identifier.trim();
 
     if (!loginEmail.includes('@')) {
       const { data: foundProfile } = await supabase
         .from('profiles')
         .select('email')
-        .ilike('username', loginEmail)
+        .ilike('username', cleanId)
         .single();
 
       if (!foundProfile?.email) throw new Error('Invalid username or password');
@@ -94,7 +111,7 @@ export function AuthProvider({ children }) {
     const profile = await fetchProfile(data.user);
     if (!profile) throw new Error('This account is restricted');
     return profile;
-  }, [fetchProfile]);
+  }, [fetchProfile, localUsers]);
 
   const register = useCallback(async ({ email, password, name, username, city, interests }) => {
     const { data, error } = await supabase.auth.signUp({
@@ -152,7 +169,7 @@ export function AuthProvider({ children }) {
   }, [cloudUser]);
 
   const localUser = localUsers.find((u) => u.id === localUserId && !isRestricted(u)) ?? null;
-  const user = cloudUser || localUser;
+  const user = localUser || cloudUser;
 
   const role = user ? (user.role === 'admin' ? 'admin' : user.canOrganize ? 'organizer' : 'user') : 'guest';
 
