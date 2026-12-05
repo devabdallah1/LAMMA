@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, useCallback, useState, useEffect } 
 import { supabase } from '../supabaseClient.js';
 import { session, store } from '../services/storage.js';
 import { getUsers, isRestricted } from '../services/userService.js';
+import { ACCOUNT_PASSWORD } from '../data/mockUsers.js';
 import { useSync } from '../hooks/useSync.js';
 
 const AuthContext = createContext(null);
@@ -47,6 +48,9 @@ export function AuthProvider({ children }) {
     const userUsername = profile?.username || authUser.user_metadata?.username || authUser.email.split('@')[0];
     const isAdminUser = profile?.role === 'admin' || checkIsAdmin(userName, authUser.email, userUsername);
 
+    const existingUsers = getUsers();
+    const existingLocal = existingUsers.find((u) => u.id === authUser.id);
+
     const fullUser = {
       id: authUser.id,
       email: authUser.email,
@@ -56,22 +60,59 @@ export function AuthProvider({ children }) {
       interests: profile?.interests || authUser.user_metadata?.interests || [],
       role: isAdminUser ? 'admin' : (profile?.role || 'user'),
       canOrganize: isAdminUser ? true : (profile?.can_organize || false),
+      blocked: false,
+      timeoutUntil: null,
+      timeoutReason: '',
+      friends: existingLocal?.friends || [],
+      bio: profile?.bio || existingLocal?.bio || '',
+      points: profile?.points ?? existingLocal?.points ?? 0,
+      weekly: existingLocal?.weekly ?? 0,
+      monthly: existingLocal?.monthly ?? 0,
+      joined: existingLocal?.joined ?? 0,
+      created: existingLocal?.created ?? 0,
+      streak: profile?.streak ?? existingLocal?.streak ?? 0,
+      explored: existingLocal?.explored ?? 0,
     };
+
+    if (existingLocal) {
+      store.set('users', existingUsers.map((u) => (u.id === fullUser.id ? { ...u, ...fullUser } : u)));
+    } else {
+      store.set('users', [...existingUsers, fullUser]);
+    }
 
     setCloudUser(fullUser);
     return fullUser;
   }, []);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session: sbSession } }) => {
-      fetchProfile(sbSession?.user ?? null).finally(() => setLoading(false));
-    });
+    let mounted = true;
+
+    const timer = setTimeout(() => {
+      if (mounted) setLoading(false);
+    }, 2500);
+
+    supabase.auth
+      .getSession()
+      .then(({ data: { session: sbSession } }) => {
+        if (mounted) return fetchProfile(sbSession?.user ?? null);
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (mounted) {
+          clearTimeout(timer);
+          setLoading(false);
+        }
+      });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, sbSession) => {
       fetchProfile(sbSession?.user ?? null);
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      mounted = false;
+      clearTimeout(timer);
+      subscription.unsubscribe();
+    };
   }, [fetchProfile]);
 
   const login = useCallback(async (identifier, password) => {
@@ -84,7 +125,8 @@ export function AuthProvider({ children }) {
     );
 
     if (matchedLocal) {
-      if (matchedLocal.password && matchedLocal.password !== password) {
+      const expectedPassword = matchedLocal.password ?? ACCOUNT_PASSWORD;
+      if (password !== expectedPassword) {
         throw new Error('Invalid username or password');
       }
       session.set({ userId: matchedLocal.id });
