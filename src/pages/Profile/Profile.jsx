@@ -21,7 +21,8 @@ export default function Profile() {
   const navigate = useNavigate(); const INTERESTS = useSync(getInterestNames);
   const users = useSync(getUsers); const acts = useSync(getActivities); const ranks = useSync(() => rankedUsers('all'));
   const reqs = useSync(getFriendRequests); const [note, setNote] = useState(''); const [reporting, setReporting] = useState(null);
-  const u = users.find((x) => x.id === (id ?? me?.id)); const [edit, setEdit] = useState(null);
+ const targetId = id ?? me?.id;
+const u = users.find((x) => x.id === targetId) || (me && targetId === me.id ? me : null);; const [edit, setEdit] = useState(null);
   if (!u) return <div className="container pad"><div className="card"><h2>Profile not found</h2></div></div>;
   const own = me?.id === u.id; const rank = ranks.findIndex((x) => x.id === u.id) + 1;
   const ach = achievementsFor(u); const next = ach.filter((a) => !a.unlocked).sort((a, b) => b.value / b.target - a.value / a.target)[0];
